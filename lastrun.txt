@@ -1,0 +1,9 @@
+Create mode: initial agent response
+
+
+[RESPONSE]
+1) What time window should the timeline cover (e.g., next 3 months / full year 2026), and what date should the plan start from?
+
+2) About how many tasks should I pre-build (e.g., 20 / 50 / 100), and do you want a few example tasks filled in or a blank template?
+
+3) For **Duration**, should it be **calendar days** (`End-Start+1`) or **business days** (`NETWORKDAYS`), and what **Status** options do you want (e.g., Not Started / In Progress / Blocked / Done), plus any standard **Owner** names to include in a dropdown?

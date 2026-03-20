@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(source .venv/bin/activate)",
+      "Bash(python3 -c \":*)",
+      "Bash(source /Users/puravdesai/excel-agent/.venv/bin/activate)",
+      "Bash(python3 -c \"import openpyxl.formatting.rule as r; print\\([x for x in dir\\(r\\) if not x.startswith\\(''_''\\)]\\)\")",
+      "Bash(python3 -m py_compile /Users/puravdesai/excel-agent/app.py)",
+      "Bash(python -c \"import py_compile; py_compile.compile\\(''app.py'', doraise=True\\)\")",
+      "Bash(python3 -c \"import py_compile; py_compile.compile\\(''app.py'', doraise=True\\)\")"
+    ]
+  }
+}
