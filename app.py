@@ -1773,7 +1773,7 @@ with st.sidebar:
     _default_key = ""
     try:
         _default_key = st.secrets.get(default_key_name, "")
-    except (FileNotFoundError, AttributeError):
+    except Exception:
         _default_key = os.environ.get(default_key_name, "")
     api_key = st.text_input(
         "API Key",
