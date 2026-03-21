@@ -6,6 +6,54 @@ import io
 import traceback
 import os
 from typing import Optional
+from pathlib import Path
+
+
+# ── Prompt config persistence ─────────────────────────────────────────────────
+PROMPT_CONFIG_PATH = Path(__file__).parent / "prompt_config.json"
+
+
+def _load_prompt_config() -> dict:
+    """Load prompt config from JSON file."""
+    if PROMPT_CONFIG_PATH.exists():
+        try:
+            with open(PROMPT_CONFIG_PATH, "r") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, IOError):
+            pass
+    return {"_meta": {"version": 1}, "prompts": {}}
+
+
+def _save_prompt_config(config: dict):
+    """Persist prompt config to JSON file. Silently fails on read-only filesystems (Streamlit Cloud)."""
+    try:
+        with open(PROMPT_CONFIG_PATH, "w") as f:
+            json.dump(config, f, indent=2, ensure_ascii=False)
+    except OSError:
+        pass  # Streamlit Cloud: ephemeral/read-only fs
+
+
+def load_prompt_override(model: str, mode: str) -> Optional[str]:
+    """Return the custom prompt for a model+mode, or None if using default."""
+    config = _load_prompt_config()
+    return config.get("prompts", {}).get(model, {}).get(mode)
+
+
+def save_prompt_override(model: str, mode: str, prompt: Optional[str]):
+    """Save or clear a custom prompt for a model+mode."""
+    config = _load_prompt_config()
+    if "prompts" not in config:
+        config["prompts"] = {}
+    if model not in config["prompts"]:
+        config["prompts"][model] = {}
+    if prompt is not None:
+        config["prompts"][model][mode] = prompt
+    else:
+        config["prompts"][model].pop(mode, None)
+    # Clean up empty model entries
+    if not config["prompts"][model]:
+        del config["prompts"][model]
+    _save_prompt_config(config)
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -18,220 +66,366 @@ st.set_page_config(
 # ── Custom CSS ────────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
+/* ── Reset & base ──────────────────────────────────────────────────────── */
 html, body, [class*="css"] {
-    font-family: 'IBM Plex Sans', sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* Background */
+/* ── Colour palette ────────────────────────────────────────────────────── */
+:root {
+    --bg:           #0c0c14;
+    --bg-elevated:  #12121e;
+    --bg-surface:   #181828;
+    --border:       #232340;
+    --border-focus: #3b3b60;
+    --text:         #e4e4f0;
+    --text-muted:   #8888a8;
+    --text-dim:     #555570;
+    --accent:       #6c63ff;
+    --accent-glow:  #6c63ff30;
+    --accent-hover: #7f78ff;
+    --green:        #34d399;
+    --green-dim:    #34d39920;
+    --blue:         #60a5fa;
+    --blue-dim:     #60a5fa18;
+    --orange:       #fb923c;
+    --orange-dim:   #fb923c18;
+    --red:          #f87171;
+}
+
 .stApp {
-    background-color: #0a0a0f;
-    color: #e8e8f0;
+    background: var(--bg);
+    color: var(--text);
 }
 
-/* Sidebar */
+/* ── Sidebar ───────────────────────────────────────────────────────────── */
 [data-testid="stSidebar"] {
-    background-color: #0f0f1a;
-    border-right: 1px solid #1e1e30;
+    background: var(--bg-elevated);
+    border-right: 1px solid var(--border);
+}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+    font-size: 0.88rem;
 }
 
-/* Headers */
+/* ── Typography ────────────────────────────────────────────────────────── */
 h1, h2, h3 {
-    font-family: 'IBM Plex Mono', monospace !important;
-    letter-spacing: -0.02em;
+    font-family: 'Inter', sans-serif !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.03em;
+}
+h1 {
+    color: var(--text) !important;
+    font-size: 1.5rem !important;
+}
+h2 {
+    color: var(--text-muted) !important;
+    font-size: 1.05rem !important;
+    font-weight: 500 !important;
+}
+h3 {
+    color: var(--text) !important;
+    font-size: 0.92rem !important;
 }
 
-h1 { color: #00ff9d; font-size: 1.6rem !important; }
-h2 { color: #a0a0c0; font-size: 1.1rem !important; }
-h3 { color: #e8e8f0; font-size: 0.95rem !important; }
-
-/* Metric cards */
+/* ── Metric cards ──────────────────────────────────────────────────────── */
 [data-testid="metric-container"] {
-    background: #13131f;
-    border: 1px solid #1e1e30;
-    border-radius: 8px;
-    padding: 16px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 16px;
 }
-
+[data-testid="stMetricLabel"] {
+    font-size: 0.72rem !important;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted) !important;
+}
 [data-testid="stMetricValue"] {
-    font-family: 'IBM Plex Mono', monospace;
-    color: #00ff9d;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent) !important;
+    font-size: 1.3rem !important;
 }
 
-/* Chat messages */
-.user-msg {
-    background: #13131f;
-    border: 1px solid #1e2040;
-    border-left: 3px solid #4488ff;
-    border-radius: 6px;
-    padding: 12px 16px;
-    margin: 8px 0;
-    font-size: 0.9rem;
+/* ── Chat messages ─────────────────────────────────────────────────────── */
+[data-testid="stChatMessage"] {
+    background: var(--bg-elevated) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    padding: 14px 18px !important;
+    margin-bottom: 10px !important;
+}
+/* User avatar ring */
+[data-testid="stChatMessage"][data-testid-type="user"] {
+    border-left: 3px solid var(--blue) !important;
+}
+/* Assistant avatar ring */
+[data-testid="stChatMessage"][data-testid-type="assistant"] {
+    border-left: 3px solid var(--green) !important;
 }
 
-.assistant-msg {
-    background: #0d1a14;
-    border: 1px solid #1a3020;
-    border-left: 3px solid #00ff9d;
-    border-radius: 6px;
-    padding: 12px 16px;
-    margin: 8px 0;
-    font-size: 0.9rem;
-}
-
-.tool-call {
-    background: #1a1410;
-    border: 1px solid #302010;
-    border-left: 3px solid #ff9900;
-    border-radius: 6px;
-    padding: 10px 14px;
-    margin: 6px 0;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.78rem;
-    color: #ffa040;
-}
-
-.result-block {
-    background: #101018;
-    border: 1px solid #1e1e30;
-    border-radius: 6px;
-    padding: 12px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.78rem;
-    color: #80c0ff;
-    overflow-x: auto;
-}
-
-/* Buttons */
+/* ── Buttons ───────────────────────────────────────────────────────────── */
 .stButton > button {
-    background: #00ff9d10;
-    color: #00ff9d;
-    border: 1px solid #00ff9d40;
-    border-radius: 6px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.82rem;
-    padding: 6px 16px;
-    transition: all 0.2s;
+    background: var(--bg-surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: 'Inter', sans-serif;
+    font-weight: 500;
+    font-size: 0.84rem;
+    padding: 8px 18px;
+    transition: all 0.15s ease;
 }
 .stButton > button:hover {
-    background: #00ff9d20;
-    border-color: #00ff9d80;
+    background: var(--accent-glow);
+    border-color: var(--accent);
+    color: #fff;
+}
+/* Primary button style */
+.stButton > button[kind="primary"] {
+    background: var(--accent) !important;
+    color: #fff !important;
+    border-color: var(--accent) !important;
+}
+.stButton > button[kind="primary"]:hover {
+    background: var(--accent-hover) !important;
 }
 
-/* Input */
+/* ── Download button ───────────────────────────────────────────────────── */
+.stDownloadButton > button {
+    background: var(--green-dim);
+    color: var(--green);
+    border: 1px solid var(--green);
+    border-radius: 10px;
+    font-family: 'Inter', sans-serif;
+    font-weight: 500;
+    font-size: 0.84rem;
+    padding: 10px 20px;
+    transition: all 0.15s ease;
+}
+.stDownloadButton > button:hover {
+    background: var(--green);
+    color: var(--bg);
+}
+
+/* ── Inputs ────────────────────────────────────────────────────────────── */
 .stTextInput > div > div > input,
-.stTextArea > div > div > textarea,
-.stChatInput > div > div > input {
-    background: #13131f !important;
-    border: 1px solid #1e1e30 !important;
-    color: #e8e8f0 !important;
-    font-family: 'IBM Plex Sans', sans-serif !important;
-    border-radius: 6px !important;
+.stTextArea > div > div > textarea {
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border) !important;
+    color: var(--text) !important;
+    font-family: 'Inter', sans-serif !important;
+    border-radius: 10px !important;
+    transition: border-color 0.15s ease !important;
+}
+.stTextInput > div > div > input:focus,
+.stTextArea > div > div > textarea:focus {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 1px var(--accent-glow) !important;
 }
 
-/* Selectbox */
+/* Chat input bar */
+[data-testid="stChatInput"] {
+    background: var(--bg-elevated) !important;
+    border-top: 1px solid var(--border) !important;
+}
+[data-testid="stChatInput"] textarea {
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    color: var(--text) !important;
+    font-family: 'Inter', sans-serif !important;
+    padding: 12px 16px !important;
+}
+[data-testid="stChatInput"] textarea:focus {
+    border-color: var(--accent) !important;
+}
+
+/* ── Selectbox ─────────────────────────────────────────────────────────── */
 .stSelectbox > div > div {
-    background: #13131f;
-    border: 1px solid #1e1e30;
-    color: #e8e8f0;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
 }
 
-/* Dataframe */
+/* ── Dataframe ─────────────────────────────────────────────────────────── */
 [data-testid="stDataFrame"] {
-    border: 1px solid #1e1e30;
-    border-radius: 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
     overflow: hidden;
 }
 
-/* File uploader */
+/* ── File uploader ─────────────────────────────────────────────────────── */
 [data-testid="stFileUploader"] {
-    border: 1px dashed #1e1e30;
-    border-radius: 8px;
-    padding: 8px;
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    transition: border-color 0.2s;
+}
+[data-testid="stFileUploader"]:hover {
+    border-color: var(--accent);
 }
 
-/* Divider */
-hr { border-color: #1e1e30; }
+/* ── Dividers ──────────────────────────────────────────────────────────── */
+hr {
+    border-color: var(--border);
+    opacity: 0.5;
+}
 
-/* Status badge */
+/* ── Status badges ─────────────────────────────────────────────────────── */
 .status-badge {
     display: inline-block;
-    padding: 2px 10px;
-    border-radius: 12px;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.72rem;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
 }
-.badge-green { background: #00ff9d15; color: #00ff9d; border: 1px solid #00ff9d30; }
-.badge-blue  { background: #4488ff15; color: #4488ff; border: 1px solid #4488ff30; }
-.badge-orange{ background: #ff990015; color: #ff9900; border: 1px solid #ff990030; }
+.badge-green  { background: var(--green-dim); color: var(--green); border: 1px solid #34d39940; }
+.badge-blue   { background: var(--blue-dim);  color: var(--blue);  border: 1px solid #60a5fa30; }
+.badge-orange { background: var(--orange-dim); color: var(--orange); border: 1px solid #fb923c30; }
+.badge-accent { background: var(--accent-glow); color: var(--accent); border: 1px solid #6c63ff40; }
 
-/* Scrollable chat area */
-.chat-container {
-    max-height: 520px;
-    overflow-y: auto;
-    padding-right: 4px;
-}
-
-/* Expander */
+/* ── Expander ──────────────────────────────────────────────────────────── */
 [data-testid="stExpander"] {
-    background: #0f0f1a;
-    border: 1px solid #1e1e30;
-    border-radius: 8px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+[data-testid="stExpander"] summary {
+    font-weight: 500;
 }
 
-/* Mode toggle pill */
-.mode-toggle {
-    display: flex;
+/* ── Status container (agent working) ──────────────────────────────────── */
+[data-testid="stStatus"] {
+    background: var(--bg-elevated) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+}
+
+/* ── Scrollable chat area ──────────────────────────────────────────────── */
+.chat-container {
+    max-height: 560px;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+
+/* ── Tabs / pill toggle ────────────────────────────────────────────────── */
+[data-testid="stTabs"] [data-baseweb="tab-list"] {
     gap: 0;
-    background: #13131f;
-    border: 1px solid #1e1e30;
+    background: var(--bg-surface);
+    border-radius: 12px;
+    padding: 4px;
+    border: 1px solid var(--border);
+}
+[data-testid="stTabs"] [data-baseweb="tab"] {
     border-radius: 8px;
-    overflow: hidden;
-    margin-bottom: 12px;
+    padding: 8px 20px;
+    font-family: 'Inter', sans-serif;
+    font-weight: 500;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    transition: all 0.15s;
 }
-.mode-toggle button {
-    flex: 1;
-    padding: 8px 16px;
-    border: none;
-    background: transparent;
-    color: #606080;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.82rem;
-    cursor: pointer;
-    transition: all 0.2s;
+[data-testid="stTabs"] [aria-selected="true"] {
+    background: var(--accent) !important;
+    color: #fff !important;
+    border-radius: 8px !important;
 }
-.mode-toggle button.active {
-    background: #00ff9d20;
-    color: #00ff9d;
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+    display: none;
+}
+[data-testid="stTabs"] [data-baseweb="tab-border"] {
+    display: none;
 }
 
-/* Template grid */
+/* ── Empty state cards ─────────────────────────────────────────────────── */
+.empty-state {
+    background: var(--bg-elevated);
+    border: 1px dashed var(--border);
+    border-radius: 16px;
+    padding: 48px 32px;
+    text-align: center;
+    color: var(--text-dim);
+    margin-top: 24px;
+}
+.empty-state .icon { font-size: 2.4rem; margin-bottom: 16px; }
+.empty-state .title {
+    font-family: 'Inter', sans-serif;
+    font-weight: 500;
+    font-size: 0.95rem;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+.empty-state .subtitle {
+    font-size: 0.78rem;
+    color: var(--text-dim);
+}
+
+/* ── Sidebar section labels ────────────────────────────────────────────── */
+.sidebar-label {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin: 16px 0 6px 0;
+}
+
+/* ── Template cards ────────────────────────────────────────────────────── */
 .template-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin: 16px 0;
+    gap: 12px;
+    margin: 20px 0;
 }
 
-/* Template button cards */
-.template-btn {
-    background: #13131f;
-    border: 1px solid #1e1e30;
-    border-radius: 8px;
-    padding: 16px 12px;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.2s;
-    font-family: 'IBM Plex Mono', monospace;
-    font-size: 0.82rem;
-    color: #a0a0c0;
+/* ── Suggestion chips ──────────────────────────────────────────────────── */
+.stButton > button[data-testid*="sug_"] {
+    font-size: 0.78rem;
+    padding: 5px 12px;
+    border-radius: 20px;
 }
-.template-btn:hover {
-    border-color: #00ff9d60;
-    box-shadow: 0 0 12px #00ff9d15;
-    color: #e8e8f0;
+
+/* ── Section header with accent bar ────────────────────────────────────── */
+.section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
 }
+.section-header .bar {
+    width: 3px;
+    height: 20px;
+    border-radius: 2px;
+    background: var(--accent);
+}
+.section-header .label {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 1.05rem;
+    color: var(--text);
+}
+
+/* ── Checkbox / toggle ─────────────────────────────────────────────────── */
+.stCheckbox label span {
+    font-size: 0.84rem !important;
+}
+
+/* ── Scrollbar styling ─────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--border-focus); }
 </style>
 """, unsafe_allow_html=True)
 
@@ -475,6 +669,22 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "load_original_data",
+            "description": (
+                "Reload the original uploaded dataset, undoing any mutations made by "
+                "run_pandas (e.g. df = summary). Call this whenever the working DataFrame "
+                "has been replaced by a derived subset and you need the full original data back."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_spreadsheet",
             "description": (
                 "Create a brand-new Excel workbook by running Python code that uses openpyxl. "
@@ -541,6 +751,13 @@ def execute_tool(name: str, args: dict, df: pd.DataFrame) -> tuple[str, Optional
                     pass
                 if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
                     return None
+                # Handle Timestamps, dates, timedeltas, and other non-serializable types
+                if isinstance(v, (pd.Timestamp,)):
+                    return v.isoformat()
+                if hasattr(v, 'isoformat'):
+                    return v.isoformat()
+                if isinstance(v, (pd.Timedelta,)):
+                    return str(v)
                 return v
 
             numeric_stats = {}
@@ -555,7 +772,11 @@ def execute_tool(name: str, args: dict, df: pd.DataFrame) -> tuple[str, Optional
                 "null_counts": {c: int(n) for c, n in df.isnull().sum().items()},
                 "numeric_stats": numeric_stats,
             }
-            return json.dumps(info, indent=2, allow_nan=False), None
+            try:
+                return json.dumps(info, indent=2, allow_nan=False), None
+            except (TypeError, ValueError):
+                # Fallback: convert any remaining non-serializable values to strings
+                return json.dumps(info, indent=2, default=str), None
 
         elif name == "run_pandas":
             code = args.get("code", "")
@@ -571,17 +792,17 @@ def execute_tool(name: str, args: dict, df: pd.DataFrame) -> tuple[str, Optional
                               if k not in ("df", "pd") and not k.startswith("_")}
                 result = list(candidates.values())[-1] if candidates else "Executed successfully"
 
-            # KEY FIX: if the code reassigned `df` (e.g. df = summary), propagate it
-            # so downstream tools like format_excel see the new DataFrame.
+            # Only propagate new_df when the code EXPLICITLY reassigned `df`
+            # (e.g. `df = summary`). Do NOT replace working_df just because the
+            # result of an eval/exec happens to be a DataFrame — that would
+            # destroy the original data when the agent runs queries like
+            # `df.groupby(...).agg(...)`.
             ns_df = ns.get("df")
             new_df = (
                 ns_df
                 if isinstance(ns_df, pd.DataFrame) and id(ns_df) != original_df_id
                 else None
             )
-            # Also capture result itself if it's a brand-new DataFrame
-            if new_df is None and isinstance(result, pd.DataFrame) and id(result) != original_df_id:
-                new_df = result
 
             if isinstance(result, pd.DataFrame):
                 return result.to_string(max_rows=30), new_df
@@ -930,6 +1151,17 @@ def execute_tool(name: str, args: dict, df: pd.DataFrame) -> tuple[str, Optional
             )
             return summary, None
 
+        elif name == "load_original_data":
+            original_df = st.session_state.get("_original_df")
+            if original_df is not None:
+                original_df = original_df.copy()
+                return (
+                    f"Original data reloaded: {original_df.shape[0]} rows × {original_df.shape[1]} cols. "
+                    f"Columns: {list(original_df.columns)}"
+                ), original_df
+            else:
+                return "No original data backup found. Please ask the user to re-upload the file.", None
+
         elif name == "create_spreadsheet":
             import openpyxl
             from openpyxl import Workbook as _CWB
@@ -996,9 +1228,22 @@ def execute_tool(name: str, args: dict, df: pd.DataFrame) -> tuple[str, Optional
             if wb.sheetnames:
                 first_ws = wb[wb.sheetnames[0]]
                 preview_data = []
-                headers = []
+                raw_headers = []
                 for cell in first_ws[1]:
-                    headers.append(cell.value)
+                    raw_headers.append(cell.value)
+                # Deduplicate / fill None headers to avoid PyArrow errors
+                seen: dict = {}
+                headers = []
+                for i, h in enumerate(raw_headers):
+                    if h is None:
+                        h = f"Col_{i+1}"
+                    h = str(h)
+                    if h in seen:
+                        seen[h] += 1
+                        h = f"{h}_{seen[h]}"
+                    else:
+                        seen[h] = 0
+                    headers.append(h)
                 for row in first_ws.iter_rows(min_row=2, values_only=True):
                     preview_data.append(row)
                 if headers:
@@ -1031,8 +1276,8 @@ def get_client(provider: str, api_key: str):
         return openai.OpenAI(api_key=api_key)
 
 
-def get_system_prompt(mode: str) -> str:
-    """Return the system prompt for the given app mode."""
+def get_default_system_prompt(mode: str) -> str:
+    """Return the built-in default system prompt for the given app mode."""
     if mode == "create":
         return (
             "You are an expert spreadsheet builder. The user wants to CREATE a brand-new "
@@ -1101,13 +1346,24 @@ def get_system_prompt(mode: str) -> str:
     )
 
 
-def run_agent(provider: str, model: str, api_key: str, messages: list, df: pd.DataFrame, reasoning_effort: Optional[str] = None, mode: str = "analyze"):
+def get_system_prompt(mode: str, model: str = "") -> str:
+    """Return the system prompt, checking for per-model overrides first."""
+    override = load_prompt_override(model, mode)
+    if override is not None:
+        return override
+    return get_default_system_prompt(mode)
+
+
+MAX_AGENT_ITERATIONS = 25  # Safety limit to prevent infinite loops
+
+
+def run_agent(provider: str, model: str, api_key: str, messages: list, df: pd.DataFrame, reasoning_effort: Optional[str] = None, mode: str = "analyze", enable_reasoning: bool = False, nim_thinking: bool = False):
     """
     Agentic loop: runs until no more tool calls.
     Yields (type, content) tuples for streaming UI updates.
     """
     working_df = df.copy()
-    system_prompt = get_system_prompt(mode)
+    system_prompt = get_system_prompt(mode, model)
 
     # Convert tools to Anthropic format if needed
     if provider == "Anthropic":
@@ -1130,7 +1386,7 @@ def run_agent(provider: str, model: str, api_key: str, messages: list, df: pd.Da
             if m["role"] in ("user", "assistant"):
                 anthropic_messages.append({"role": m["role"], "content": m["content"]})
 
-        while True:
+        for _iteration in range(MAX_AGENT_ITERATIONS):
             response = client.messages.create(
                 model=model,
                 max_tokens=2048,
@@ -1204,7 +1460,7 @@ def run_agent(provider: str, model: str, api_key: str, messages: list, df: pd.Da
         )
 
         supports_tools = True
-        while True:
+        for _iteration in range(MAX_AGENT_ITERATIONS):
             create_kwargs = dict(model=model, messages=oai_messages)
             if reasoning_effort:
                 create_kwargs["reasoning_effort"] = reasoning_effort
@@ -1274,6 +1530,173 @@ def run_agent(provider: str, model: str, api_key: str, messages: list, df: pd.Da
                     "content": result_str
                 })
 
+    elif provider == "OpenRouter":
+        import requests as _requests
+
+        or_messages = [
+            {"role": "system", "content": system_prompt}
+        ] + messages
+
+        for _iteration in range(MAX_AGENT_ITERATIONS):
+            payload: dict = {
+                "model": model,
+                "messages": or_messages,
+                "tools": TOOLS,
+                "tool_choice": "auto",
+            }
+            if enable_reasoning:
+                payload["reasoning"] = {"enabled": True}
+
+            resp = _requests.post(
+                url="https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                data=json.dumps(payload),
+                timeout=300,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"OpenRouter API error {resp.status_code}: {resp.text[:500]}"
+                )
+            data = resp.json()
+            choice = data["choices"][0]
+            msg = choice["message"]
+
+            # Preserve reasoning_details for multi-turn
+            assistant_msg: dict = {"role": "assistant", "content": msg.get("content")}
+            if msg.get("reasoning_details"):
+                assistant_msg["reasoning_details"] = msg["reasoning_details"]
+            if msg.get("tool_calls"):
+                assistant_msg["tool_calls"] = msg["tool_calls"]
+            or_messages.append(assistant_msg)
+
+            if msg.get("content"):
+                yield ("text", msg["content"])
+
+            tool_calls = msg.get("tool_calls") or []
+            if not tool_calls:
+                break
+
+            for call in tool_calls:
+                fn = call["function"]
+                args = json.loads(fn["arguments"])
+                yield ("tool_call", {"name": fn["name"], "args": args})
+                result_str, new_df = execute_tool(fn["name"], args, working_df)
+                if new_df is not None:
+                    working_df = new_df
+                    st.session_state["df"] = working_df
+                yield ("tool_result", result_str)
+                or_messages.append({
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": result_str
+                })
+
+    elif provider == "NVIDIA NIM":
+        import openai as _oai_nim
+
+        nim_client = _oai_nim.OpenAI(
+            base_url="https://integrate.api.nvidia.com/v1",
+            api_key=api_key,
+        )
+
+        nim_messages = [
+            {"role": "system", "content": system_prompt}
+        ] + messages
+
+        for _iteration in range(MAX_AGENT_ITERATIONS):
+            create_kwargs: dict = dict(
+                model=model,
+                messages=nim_messages,
+                temperature=1,
+                top_p=0.95,
+                max_tokens=16384,
+            )
+            if nim_thinking:
+                create_kwargs["extra_body"] = {
+                    "chat_template_kwargs": {"enable_thinking": True},
+                    "reasoning_budget": 16384,
+                }
+
+            # NIM supports OpenAI-compatible tool calling
+            create_kwargs["tools"] = TOOLS
+            create_kwargs["tool_choice"] = "auto"
+
+            # Stream the response so we can capture reasoning_content
+            create_kwargs["stream"] = True
+            reasoning_parts = []
+            content_parts = []
+            tool_calls_accum: dict = {}  # index -> {id, function:{name, arguments}}
+
+            stream = nim_client.chat.completions.create(**create_kwargs)
+            finish_reason = None
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                finish_reason = chunk.choices[0].finish_reason or finish_reason
+
+                # Capture reasoning (thinking) tokens — not shown to user but logged
+                reasoning = getattr(delta, "reasoning_content", None)
+                if reasoning:
+                    reasoning_parts.append(reasoning)
+
+                # Capture content tokens
+                if delta.content is not None:
+                    content_parts.append(delta.content)
+
+                # Accumulate streamed tool calls
+                if delta.tool_calls:
+                    for tc_delta in delta.tool_calls:
+                        idx = tc_delta.index
+                        if idx not in tool_calls_accum:
+                            tool_calls_accum[idx] = {
+                                "id": tc_delta.id or "",
+                                "function": {"name": "", "arguments": ""},
+                            }
+                        entry = tool_calls_accum[idx]
+                        if tc_delta.id:
+                            entry["id"] = tc_delta.id
+                        if tc_delta.function:
+                            if tc_delta.function.name:
+                                entry["function"]["name"] += tc_delta.function.name
+                            if tc_delta.function.arguments:
+                                entry["function"]["arguments"] += tc_delta.function.arguments
+
+            full_content = "".join(content_parts) or None
+
+            # Build assistant message for history
+            assistant_msg: dict = {"role": "assistant", "content": full_content}
+            if tool_calls_accum:
+                assistant_msg["tool_calls"] = [
+                    {"id": tc["id"], "type": "function", "function": tc["function"]}
+                    for tc in [tool_calls_accum[k] for k in sorted(tool_calls_accum)]
+                ]
+            nim_messages.append(assistant_msg)
+
+            if full_content:
+                yield ("text", full_content)
+
+            if not tool_calls_accum:
+                break
+
+            for tc in [tool_calls_accum[k] for k in sorted(tool_calls_accum)]:
+                fn_name = tc["function"]["name"]
+                args = json.loads(tc["function"]["arguments"])
+                yield ("tool_call", {"name": fn_name, "args": args})
+                result_str, new_df = execute_tool(fn_name, args, working_df)
+                if new_df is not None:
+                    working_df = new_df
+                    st.session_state["df"] = working_df
+                yield ("tool_result", result_str)
+                nim_messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "content": result_str,
+                })
+
 
 # ── Session state init ────────────────────────────────────────────────────────
 if "chat_history" not in st.session_state:
@@ -1286,6 +1709,8 @@ if "_workbook" not in st.session_state:
     st.session_state["_workbook"] = None
 if "filename" not in st.session_state:
     st.session_state["filename"] = None
+if "_original_df" not in st.session_state:
+    st.session_state["_original_df"] = None
 if "app_mode" not in st.session_state:
     st.session_state["app_mode"] = "analyze"
 if "create_chat_history" not in st.session_state:
@@ -1296,14 +1721,21 @@ if "create_phase" not in st.session_state:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.markdown("## ⚡ Excel AI Agent")
-    st.markdown('<span class="status-badge badge-green">BETA</span>', unsafe_allow_html=True)
+    st.markdown("""
+    <div style='display:flex; align-items:center; gap:10px; margin-bottom:4px;'>
+        <span style='font-size:1.4rem;'>⚡</span>
+        <span style='font-family:Inter,sans-serif; font-weight:700; font-size:1.15rem; color:#e4e4f0; letter-spacing:-0.02em;'>Excel AI Agent</span>
+        <span class="status-badge badge-accent">BETA</span>
+    </div>
+    """, unsafe_allow_html=True)
     st.markdown("---")
 
-    st.markdown("### 🔧 LLM Backend")
-    provider = st.selectbox("Provider", ["Anthropic", "OpenAI"], label_visibility="collapsed")
+    st.markdown('<div class="sidebar-label">Model</div>', unsafe_allow_html=True)
+    provider = st.selectbox("Provider", ["Anthropic", "OpenAI", "OpenRouter", "NVIDIA NIM"], label_visibility="collapsed")
 
     reasoning_effort = None
+    enable_reasoning = False
+    nim_thinking = False
     if provider == "Anthropic":
         model = st.selectbox("Model", [
             "claude-sonnet-4-6",
@@ -1311,7 +1743,7 @@ with st.sidebar:
             "claude-haiku-4-5-20251001"
         ])
         default_key_name = "ANTHROPIC_API_KEY"
-    else:
+    elif provider == "OpenAI":
         model = st.selectbox("Model", [
             "gpt-5.2",
             "gpt-4o",
@@ -1324,18 +1756,80 @@ with st.sidebar:
             reasoning_effort = st.selectbox(
                 "Thinking", ["medium", "low", "high"], index=0
             )
+    elif provider == "OpenRouter":
+        model = st.selectbox("Model", [
+            "nvidia/nemotron-3-super-120b-a12b:free",
+        ])
+        default_key_name = "OPENROUTER_API_KEY"
+        enable_reasoning = st.checkbox("Enable reasoning", value=True)
+    else:  # NVIDIA NIM
+        model = st.selectbox("Model", [
+            "nvidia/nemotron-3-super-120b-a12b",
+        ])
+        default_key_name = "NVIDIA_API_KEY"
+        nim_thinking = st.checkbox("Enable thinking", value=True)
 
+    # Resolve API key: st.secrets (Streamlit Cloud) > env var > manual entry
+    _default_key = ""
+    try:
+        _default_key = st.secrets.get(default_key_name, "")
+    except (FileNotFoundError, AttributeError):
+        _default_key = os.environ.get(default_key_name, "")
     api_key = st.text_input(
         "API Key",
-        value=os.environ.get(default_key_name, ""),
+        value=_default_key,
         type="password",
         placeholder=f"Enter {provider} API key"
     )
 
+    # ── Prompt Config ─────────────────────────────────────────────────────
+    with st.expander("⚙ System Prompt", expanded=False):
+        config_mode = st.selectbox(
+            "Mode", ["analyze", "create"], key="prompt_config_mode"
+        )
+        current_override = load_prompt_override(model, config_mode)
+        default_prompt = get_default_system_prompt(config_mode)
+
+        st.caption(f"Model: **{model}** · Mode: **{config_mode}**")
+
+        use_custom = st.checkbox(
+            "Use custom prompt",
+            value=current_override is not None,
+            key=f"use_custom_{model}_{config_mode}",
+        )
+
+        if use_custom:
+            new_prompt = st.text_area(
+                "System prompt",
+                value=current_override if current_override is not None else default_prompt,
+                height=300,
+                key=f"prompt_edit_{model}_{config_mode}",
+            )
+            pcol1, pcol2 = st.columns(2)
+            with pcol1:
+                if st.button("💾 Save", key=f"save_prompt_{model}_{config_mode}"):
+                    save_prompt_override(model, config_mode, new_prompt)
+                    st.success("Saved!")
+            with pcol2:
+                if st.button("↩ Reset", key=f"reset_prompt_{model}_{config_mode}"):
+                    save_prompt_override(model, config_mode, None)
+                    st.rerun()
+        else:
+            # If there was a custom prompt but checkbox is now unchecked, clear it
+            if current_override is not None:
+                save_prompt_override(model, config_mode, None)
+            st.text_area(
+                "Default prompt (read-only)",
+                value=default_prompt,
+                height=200,
+                disabled=True,
+                key=f"prompt_ro_{model}_{config_mode}",
+            )
+
     st.markdown("---")
 
     if st.session_state["app_mode"] == "analyze":
-        st.markdown("### 📂 Upload Spreadsheet")
+        st.markdown('<div class="sidebar-label">Upload Spreadsheet</div>', unsafe_allow_html=True)
         uploaded = st.file_uploader(
             "Drop Excel or CSV",
             type=["xlsx", "xls", "csv"],
@@ -1350,11 +1844,27 @@ with st.sidebar:
                         df = pd.read_csv(uploaded)
                     else:
                         df = pd.read_excel(uploaded)
+                        # Auto-detect real header row: if most columns are "Unnamed",
+                        # scan first 20 rows for a row that looks like actual headers.
+                        unnamed_count = sum(1 for c in df.columns if str(c).startswith("Unnamed"))
+                        if unnamed_count > len(df.columns) * 0.5 and len(df) > 0:
+                            for skip in range(1, min(20, len(df))):
+                                row_vals = df.iloc[skip - 1].tolist()
+                                str_count = sum(1 for v in row_vals if isinstance(v, str) and v.strip())
+                                if str_count >= len(df.columns) * 0.5:
+                                    uploaded.seek(0)
+                                    df = pd.read_excel(uploaded, header=skip)
+                                    df = df.dropna(how="all").reset_index(drop=True)
+                                    break
                     st.session_state["df"] = df
                     st.session_state["filename"] = uploaded.name
                     st.session_state["chat_history"] = []
                     st.session_state["_workbook"] = None
                     st.session_state["export_buffer"] = None
+                    # Persist original data in session state so agent can reload after mutations
+                    st.session_state["_original_df"] = df.copy()
+                    st.session_state["_original_shape"] = df.shape
+                    st.session_state["_original_columns"] = list(df.columns)
                     st.markdown(f'<span class="status-badge badge-blue">Loaded: {uploaded.name}</span>', unsafe_allow_html=True)
                 except Exception as e:
                     st.error(f"Could not load file: {e}")
@@ -1372,7 +1882,7 @@ with st.sidebar:
     st.markdown("---")
 
     # Suggested prompts
-    st.markdown("### 💡 Try asking")
+    st.markdown('<div class="sidebar-label">Suggestions</div>', unsafe_allow_html=True)
     if st.session_state["app_mode"] == "analyze":
         suggestions = [
             "Summarize this dataset",
@@ -1415,30 +1925,30 @@ with st.sidebar:
 col_main, col_preview = st.columns([3, 2], gap="large")
 
 with col_main:
-    # ── Mode toggle ───────────────────────────────────────────────────────
-    mode_col1, mode_col2, _ = st.columns([1, 1, 4])
-    with mode_col1:
-        if st.button("📊 Analyze", use_container_width=True,
+    # ── Mode toggle ──────────────────────────────────────────────────────
+    _m1, _m2, _mpad = st.columns([1, 1, 4])
+    with _m1:
+        if st.button("📊 Analyze", key="mode_analyze", use_container_width=True,
                      type="primary" if st.session_state["app_mode"] == "analyze" else "secondary"):
-            st.session_state["app_mode"] = "analyze"
-            st.rerun()
-    with mode_col2:
-        if st.button("✨ Create", use_container_width=True,
+            if st.session_state["app_mode"] != "analyze":
+                st.session_state["app_mode"] = "analyze"
+                st.rerun()
+    with _m2:
+        if st.button("✨ Create", key="mode_create", use_container_width=True,
                      type="primary" if st.session_state["app_mode"] == "create" else "secondary"):
-            st.session_state["app_mode"] = "create"
-            st.rerun()
+            if st.session_state["app_mode"] != "create":
+                st.session_state["app_mode"] = "create"
+                st.rerun()
 
     # ── ANALYZE MODE ──────────────────────────────────────────────────────
     if st.session_state["app_mode"] == "analyze":
-        st.markdown("## Chat with your spreadsheet")
 
         if st.session_state["df"] is None:
             st.markdown("""
-            <div style='background:#13131f; border:1px dashed #1e1e30; border-radius:10px;
-                        padding:40px; text-align:center; color:#404060; margin-top:20px;'>
-                <div style='font-size:2rem; margin-bottom:12px;'>📊</div>
-                <div style='font-family: IBM Plex Mono; font-size:0.9rem;'>Upload a spreadsheet to begin</div>
-                <div style='font-size:0.78rem; margin-top:8px; color:#303050;'>Supports .xlsx, .xls, .csv</div>
+            <div class="empty-state">
+                <div class="icon">📊</div>
+                <div class="title">Upload a spreadsheet to begin</div>
+                <div class="subtitle">Supports .xlsx, .xls, .csv — drag & drop in the sidebar</div>
             </div>
             """, unsafe_allow_html=True)
         else:
@@ -1501,6 +2011,15 @@ with col_main:
                         f"columns={list(df.columns)}, dtypes={df.dtypes.to_dict()}]\n"
                         f"[Sample data:\n{df.head(3).to_string()}\n]"
                     )
+                    # Warn the agent if the working df differs from the original
+                    orig_shape = st.session_state.get("_original_shape")
+                    orig_cols = st.session_state.get("_original_columns")
+                    if orig_shape and (df.shape != orig_shape or list(df.columns) != orig_cols):
+                        context += (
+                            f"\n[NOTE: The working DataFrame has been modified from the original upload. "
+                            f"Original was {orig_shape[0]} rows × {orig_shape[1]} cols with columns: {orig_cols}. "
+                            f"Call load_original_data to restore the full original dataset if needed.]"
+                        )
                     if llm_messages:
                         llm_messages[0]["content"] += context
 
@@ -1509,7 +2028,7 @@ with col_main:
                     run_log = [f"Question: {user_input}\n"]
                     with st.status("Agent working...", expanded=True) as status:
                         try:
-                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df, reasoning_effort, mode="analyze"):
+                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df, reasoning_effort, mode="analyze", enable_reasoning=enable_reasoning, nim_thinking=nim_thinking):
                                 if event_type == "tool_call":
                                     name = event_data["name"]
                                     args = event_data["args"]
@@ -1554,15 +2073,24 @@ with col_main:
                             )
 
                         finally:
-                            with open("lastrun.txt", "w") as f:
-                                f.write("\n".join(run_log))
+                            st.session_state["_lastrun_log"] = "\n".join(run_log)
+                            try:
+                                with open("lastrun.txt", "w") as f:
+                                    f.write(st.session_state["_lastrun_log"])
+                            except OSError:
+                                pass  # Streamlit Cloud: ephemeral fs, skip file write
 
                     st.rerun()
 
     # ── CREATE MODE ───────────────────────────────────────────────────────
     elif st.session_state["app_mode"] == "create":
         if st.session_state["create_phase"] == "input":
-            st.markdown("## ✨ Create a new spreadsheet")
+            st.markdown("""
+            <div class="section-header">
+                <div class="bar"></div>
+                <div class="label">Create a new spreadsheet</div>
+            </div>
+            """, unsafe_allow_html=True)
             st.markdown("Describe what you want, or pick a template:")
 
             # Template grid
@@ -1594,7 +2122,12 @@ with col_main:
 
         else:
             # Phase: clarify or done
-            st.markdown("## ✨ Create a new spreadsheet")
+            st.markdown("""
+            <div class="section-header">
+                <div class="bar"></div>
+                <div class="label">Create a new spreadsheet</div>
+            </div>
+            """, unsafe_allow_html=True)
 
             # Show persisted agent errors
             if "_agent_error" in st.session_state:
@@ -1658,7 +2191,7 @@ with col_main:
                     run_log = [f"Create mode input: {create_reply}\n"]
                     with st.status("Agent working...", expanded=True) as status:
                         try:
-                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df_for_create, reasoning_effort, mode="create"):
+                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df_for_create, reasoning_effort, mode="create", enable_reasoning=enable_reasoning, nim_thinking=nim_thinking):
                                 if event_type == "tool_call":
                                     name = event_data["name"]
                                     args = event_data["args"]
@@ -1706,8 +2239,12 @@ with col_main:
                             )
 
                         finally:
-                            with open("lastrun.txt", "w") as f:
-                                f.write("\n".join(run_log))
+                            st.session_state["_lastrun_log"] = "\n".join(run_log)
+                            try:
+                                with open("lastrun.txt", "w") as f:
+                                    f.write(st.session_state["_lastrun_log"])
+                            except OSError:
+                                pass  # Streamlit Cloud: ephemeral fs, skip file write
 
                     st.rerun()
 
@@ -1728,7 +2265,7 @@ with col_main:
                     run_log = ["Create mode: initial agent response\n"]
                     with st.status("Agent working...", expanded=True) as status:
                         try:
-                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df_for_create, reasoning_effort, mode="create"):
+                            for event_type, event_data in run_agent(provider, model, api_key, llm_messages, df_for_create, reasoning_effort, mode="create", enable_reasoning=enable_reasoning, nim_thinking=nim_thinking):
                                 if event_type == "tool_call":
                                     name = event_data["name"]
                                     args = event_data["args"]
@@ -1775,14 +2312,23 @@ with col_main:
                             )
 
                         finally:
-                            with open("lastrun.txt", "w") as f:
-                                f.write("\n".join(run_log))
+                            st.session_state["_lastrun_log"] = "\n".join(run_log)
+                            try:
+                                with open("lastrun.txt", "w") as f:
+                                    f.write(st.session_state["_lastrun_log"])
+                            except OSError:
+                                pass  # Streamlit Cloud: ephemeral fs, skip file write
 
                     st.rerun()
 
 
 with col_preview:
-    st.markdown("## Data Preview")
+    st.markdown("""
+    <div class="section-header">
+        <div class="bar"></div>
+        <div class="label">Data Preview</div>
+    </div>
+    """, unsafe_allow_html=True)
 
     if st.session_state["df"] is not None:
         df = st.session_state["df"]
@@ -1811,7 +2357,21 @@ with col_preview:
 
         # Data table
         st.markdown("**Sample Data**")
-        st.dataframe(df.head(50), use_container_width=True, height=300)
+        # Deduplicate column names for display (PyArrow rejects duplicates)
+        display_df = df.head(50).copy()
+        if display_df.columns.duplicated().any():
+            cols = list(display_df.columns)
+            seen_d: dict = {}
+            for i, c in enumerate(cols):
+                key = str(c) if c is not None else f"Col_{i+1}"
+                if key in seen_d:
+                    seen_d[key] += 1
+                    cols[i] = f"{key}_{seen_d[key]}"
+                else:
+                    seen_d[key] = 0
+                    cols[i] = key
+            display_df.columns = cols
+        st.dataframe(display_df, use_container_width=True, height=300)
 
         # Numeric summary
         if len(numeric_cols) > 0:
@@ -1820,15 +2380,17 @@ with col_preview:
     else:
         if st.session_state["app_mode"] == "create":
             st.markdown("""
-            <div style='background:#13131f; border:1px solid #1e1e30; border-radius:8px;
-                        padding:30px; text-align:center; color:#404060;'>
-                <div style='font-family: IBM Plex Mono; font-size:0.85rem;'>Your spreadsheet will appear here once generated</div>
+            <div class="empty-state">
+                <div class="icon">✨</div>
+                <div class="title">Your spreadsheet will appear here once generated</div>
+                <div class="subtitle">Pick a template or describe what you need</div>
             </div>
             """, unsafe_allow_html=True)
         else:
             st.markdown("""
-            <div style='background:#13131f; border:1px solid #1e1e30; border-radius:8px;
-                        padding:30px; text-align:center; color:#404060;'>
-                <div style='font-family: IBM Plex Mono; font-size:0.85rem;'>No data loaded</div>
+            <div class="empty-state">
+                <div class="icon">📋</div>
+                <div class="title">No data loaded</div>
+                <div class="subtitle">Upload a file in the sidebar to get started</div>
             </div>
             """, unsafe_allow_html=True)
