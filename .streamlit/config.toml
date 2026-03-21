@@ -1,0 +1,14 @@
+[server]
+headless = true
+runOnSave = false
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#6c63ff"
+backgroundColor = "#0c0c14"
+secondaryBackgroundColor = "#12121e"
+textColor = "#e4e4f0"
